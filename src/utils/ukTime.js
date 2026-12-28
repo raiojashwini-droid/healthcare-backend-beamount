@@ -20,3 +20,10 @@ export function ukDateTime(date, time, addDays = 0) {
   const guess = wall - ukOffsetMs(new Date(wall));
   return new Date(wall - ukOffsetMs(new Date(guess)));
 }
+
+const UK_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+
+export const formatUkTime = (instant) => UK_TIME.format(instant);
+/** For date-only values, which are stored as UTC midnight. */
+export const formatDay = (date) => DAY.format(date);

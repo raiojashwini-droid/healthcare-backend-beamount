@@ -1,8 +1,11 @@
 import { AppError } from '../utils/AppError.js';
 import { rethrowIfConflict } from '../utils/staffLinking.js';
-import { ukDateTime } from '../utils/ukTime.js';
+import { formatDay } from '../utils/ukTime.js';
+import { describeShift, notifyStaff } from './notificationService.js';
+import { getShiftTimes, getShortages } from './rotaPlanningService.js';
 
 const SHIFT_INCLUDE = {
+  service: { select: { name: true } },
   shiftType: { select: { id: true, name: true, breakMinutes: true } },
   staff: { select: { id: true, firstName: true, lastName: true, jobTitle: true } },
 };
@@ -17,7 +20,7 @@ function requireDb(prisma) {
 
 export async function getRotaOptions(prisma) {
   requireDb(prisma);
-  const [services, shiftTypes, staff] = await Promise.all([
+  const [services, shiftTypes, staff, staffing] = await Promise.all([
     prisma.careService.findMany({ orderBy: { name: 'asc' } }),
     prisma.rotaShiftType.findMany({ orderBy: [{ startTime: 'asc' }, { name: 'asc' }] }),
     prisma.staffProfile.findMany({
@@ -25,8 +28,9 @@ export async function getRotaOptions(prisma) {
       select: { id: true, firstName: true, lastName: true, jobTitle: true, contractedHours: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     }),
+    prisma.staffingRequirement.findMany(),
   ]);
-  return { services, shiftTypes, staff };
+  return { services, shiftTypes, staff, staffing };
 }
 
 async function saveNamed(model, label, id, data) {
@@ -51,41 +55,48 @@ export async function saveShiftType(id, data, prisma) {
   return saveNamed(prisma.rotaShiftType, 'Shift type', id, data);
 }
 
-async function getShiftTimes(tx, shiftTypeId, date) {
-  const type = await tx.rotaShiftType.findUnique({ where: { id: shiftTypeId } });
-  if (!type) throw new AppError('Shift type not found.', 404, 'RECORD_NOT_FOUND');
-  const nextDay = type.endTime <= type.startTime ? 1 : 0;
-  return {
-    type,
-    startsAt: ukDateTime(date, type.startTime),
-    endsAt: ukDateTime(date, type.endTime, nextDay),
-  };
+/**
+ * Locks the staff rows for the rest of the transaction, so shifts, absences, and swaps for the
+ * same person are handled one at a time. Always in id order, so two transactions cannot deadlock.
+ */
+export function lockStaff(tx, staffIds) {
+  const ids = staffIds.filter(Boolean);
+  return tx.$queryRaw`
+    SELECT "firstName", "lastName", "employmentStatus"::text AS status
+    FROM "staff_profiles" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
 }
 
-async function assertStaffCanWork(tx, staffId, { startsAt, endsAt }, ignoreShiftId) {
-  // Locked so two managers cannot give the same person overlapping shifts at the same moment.
-  const [staff] = await tx.$queryRaw`
-    SELECT "firstName", "lastName", "employmentStatus"::text AS status
-    FROM "staff_profiles" WHERE id = ${staffId} FOR UPDATE`;
+export async function assertStaffCanWork(tx, staffId, { date, startsAt, endsAt }, ignoreShiftIds = []) {
+  const [staff] = await lockStaff(tx, [staffId]);
   if (!staff) throw new AppError('Staff member not found.', 404, 'STAFF_NOT_FOUND');
   const name = `${staff.firstName} ${staff.lastName}`;
   if (staff.status !== 'ACTIVE') {
     throw new AppError(`${name} is not active, so cannot be given a shift.`, 409, 'STAFF_NOT_ACTIVE');
+  }
+  const absence = await tx.rotaRequest.findFirst({
+    where: {
+      staffId,
+      type: { in: ['ANNUAL_LEAVE', 'SICKNESS', 'OTHER_ABSENCE'] },
+      status: 'APPROVED',
+      startDate: { lte: date },
+      endDate: { gte: date },
+    },
+  });
+  if (absence) {
+    throw new AppError(`${name} is on leave or absent on ${formatDay(date)}.`, 409, 'STAFF_ABSENT');
   }
   const clash = await tx.shift.findFirst({
     where: {
       staffId,
       startsAt: { lt: endsAt },
       endsAt: { gt: startsAt },
-      ...(ignoreShiftId ? { id: { not: ignoreShiftId } } : {}),
+      id: { notIn: ignoreShiftIds },
     },
     include: { service: { select: { name: true } }, shiftType: { select: { name: true } } },
   });
   if (clash) {
     throw new AppError(
-      `${name} already has a ${clash.shiftType.name} shift at ${clash.service.name} on ${clash.date
-        .toISOString()
-        .slice(0, 10)} that overlaps.`,
+      `${name} already has a ${clash.shiftType.name} shift at ${clash.service.name} on ${formatDay(clash.date)} that overlaps.`,
       409,
       'SHIFT_OVERLAP'
     );
@@ -94,11 +105,12 @@ async function assertStaffCanWork(tx, staffId, { startsAt, endsAt }, ignoreShift
 
 export async function listShifts({ serviceId, from, to }, prisma) {
   requireDb(prisma);
-  return prisma.shift.findMany({
+  const items = await prisma.shift.findMany({
     where: { serviceId, date: { gte: from, lte: to } },
     include: SHIFT_INCLUDE,
     orderBy: [{ startsAt: 'asc' }, { createdAt: 'asc' }],
   });
+  return { items, shortages: await getShortages({ serviceId, from, to }, items, prisma) };
 }
 
 export async function createShift(data, actorId, prisma) {
@@ -110,7 +122,7 @@ export async function createShift(data, actorId, prisma) {
     if (!service.isActive || !type.isActive) {
       throw new AppError('This service or shift type is switched off.', 400, 'ROTA_OPTION_INACTIVE');
     }
-    if (data.staffId) await assertStaffCanWork(tx, data.staffId, { startsAt, endsAt });
+    if (data.staffId) await assertStaffCanWork(tx, data.staffId, { date: data.date, startsAt, endsAt });
     return tx.shift.create({
       data: { ...data, startsAt, endsAt, createdById: actorId },
       include: SHIFT_INCLUDE,
@@ -118,10 +130,24 @@ export async function createShift(data, actorId, prisma) {
   });
 }
 
+/** Tells staff about changes to shifts they can already see. Drafts and past shifts stay quiet. */
+async function notifyShiftChange(tx, before, after) {
+  if (!before.publishedAt || (after ?? before).endsAt < new Date()) return;
+  if (before.staffId !== after?.staffId) {
+    await notifyStaff(tx, [before.staffId], `You no longer have this shift: ${describeShift(before)}.`);
+    if (after) await notifyStaff(tx, [after.staffId], `You have been given a shift: ${describeShift(after)}.`);
+    return;
+  }
+  const changed = ['shiftTypeId', 'role', 'notes'].some((key) => before[key] !== after[key]);
+  if (changed || before.startsAt.getTime() !== after.startsAt.getTime()) {
+    await notifyStaff(tx, [after.staffId], `Your shift has changed. It is now ${describeShift(after)}.`);
+  }
+}
+
 export async function updateShift(id, data, prisma) {
   requireDb(prisma);
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.shift.findUnique({ where: { id } });
+    const existing = await tx.shift.findUnique({ where: { id }, include: SHIFT_INCLUDE });
     if (!existing) throw new AppError('Shift not found.', 404, 'RECORD_NOT_FOUND');
 
     const date = data.date ?? existing.date;
@@ -136,26 +162,43 @@ export async function updateShift(id, data, prisma) {
       times = { startsAt, endsAt };
     }
     if (staffId && (timeChanged || staffId !== existing.staffId)) {
-      await assertStaffCanWork(tx, staffId, times, id);
+      await assertStaffCanWork(tx, staffId, { date, ...times }, [id]);
     }
-    return tx.shift.update({ where: { id }, data: { ...data, ...times }, include: SHIFT_INCLUDE });
+    const updated = await tx.shift.update({ where: { id }, data: { ...data, ...times }, include: SHIFT_INCLUDE });
+    await notifyShiftChange(tx, existing, updated);
+    return updated;
   });
 }
 
 export async function deleteShift(id, prisma) {
   requireDb(prisma);
-  const { count } = await prisma.shift.deleteMany({ where: { id } });
-  if (count === 0) throw new AppError('Shift not found.', 404, 'RECORD_NOT_FOUND');
-  return { deletedId: id };
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.shift.findUnique({ where: { id }, include: SHIFT_INCLUDE });
+    if (!existing) throw new AppError('Shift not found.', 404, 'RECORD_NOT_FOUND');
+    await tx.shift.delete({ where: { id } });
+    await notifyShiftChange(tx, existing, null);
+    return { deletedId: id };
+  });
 }
 
 export async function publishRota({ serviceId, from, to }, prisma) {
   requireDb(prisma);
-  const { count } = await prisma.shift.updateMany({
-    where: { serviceId, date: { gte: from, lte: to }, publishedAt: null },
-    data: { publishedAt: new Date() },
+  return prisma.$transaction(async (tx) => {
+    const published = await tx.shift.updateManyAndReturn({
+      where: { serviceId, date: { gte: from, lte: to }, publishedAt: null },
+      data: { publishedAt: new Date() },
+      select: { staffId: true, endsAt: true, service: { select: { name: true } } },
+    });
+    const upcoming = published.filter((s) => s.staffId && s.endsAt > new Date());
+    if (upcoming.length) {
+      await notifyStaff(
+        tx,
+        [...new Set(upcoming.map((s) => s.staffId))],
+        `The rota for ${upcoming[0].service.name}, ${formatDay(from)} to ${formatDay(to)}, has been published. You have new shifts.`
+      );
+    }
+    return { published: published.length };
   });
-  return { published: count };
 }
 
 /** Published shifts of the signed-in staff member only. */

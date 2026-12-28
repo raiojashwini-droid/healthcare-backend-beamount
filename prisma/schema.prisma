@@ -169,7 +169,9 @@ model User {
   uploadedAttachments      Attachment[]                  @relation("AttachmentUploadedBy")
   deletedAttachments       Attachment[]                  @relation("AttachmentDeletedBy")
 
-  createdShifts Shift[] @relation("ShiftCreatedBy")
+  createdShifts       Shift[]        @relation("ShiftCreatedBy")
+  decidedRotaRequests RotaRequest[]  @relation("RotaRequestDecidedBy")
+  notifications       Notification[]
 
   @@index([roleId])
   @@map("users")
@@ -816,6 +818,8 @@ model StaffProfile {
   attachments     Attachment[]
   supervisions    StaffSupervision[]
   shifts          Shift[]
+  rotaRequests    RotaRequest[]           @relation("RotaRequestStaff")
+  swapsOffered    RotaRequest[]           @relation("RotaRequestSwapWith")
 
   @@index([employmentStatus])
   @@index([lastName, firstName])
@@ -2136,7 +2140,8 @@ model CareService {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  shifts Shift[]
+  shifts               Shift[]
+  staffingRequirements StaffingRequirement[]
 
   @@map("care_services")
 }
@@ -2152,7 +2157,9 @@ model RotaShiftType {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  shifts Shift[]
+  shifts               Shift[]
+  staffingRequirements StaffingRequirement[]
+  rotaRequests         RotaRequest[]
 
   @@map("rota_shift_types")
 }
@@ -2177,8 +2184,88 @@ model Shift {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
+  swapRequests   RotaRequest[] @relation("RotaRequestShift")
+  returnRequests RotaRequest[] @relation("RotaRequestReturnShift")
+
   @@index([serviceId, date])
   @@index([staffId, startsAt])
   @@index([shiftTypeId])
   @@map("shifts")
+}
+
+// How many staff a service needs on a shift type each day.
+model StaffingRequirement {
+  id          String        @id @default(uuid())
+  serviceId   String
+  service     CareService   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  shiftTypeId String
+  shiftType   RotaShiftType @relation(fields: [shiftTypeId], references: [id], onDelete: Cascade)
+  minStaff    Int
+
+  @@unique([serviceId, shiftTypeId])
+  @@map("staffing_requirements")
+}
+
+enum RotaRequestType {
+  AVAILABLE
+  PREFERRED
+  UNAVAILABLE
+  ANNUAL_LEAVE
+  SICKNESS
+  OTHER_ABSENCE
+  SWAP
+}
+
+enum RotaRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+// Availability needs no approval, so it is saved as APPROVED. Absences and swaps start as PENDING.
+model RotaRequest {
+  id            String            @id @default(uuid())
+  staffId       String
+  staff         StaffProfile      @relation("RotaRequestStaff", fields: [staffId], references: [id], onDelete: Restrict)
+  type          RotaRequestType
+  status        RotaRequestStatus @default(PENDING)
+  startDate     DateTime          @db.Date
+  endDate       DateTime          @db.Date
+  weekdays      Int[]             @default([]) // availability only: 1 Monday to 7 Sunday; empty means every day
+  shiftTypeId   String? // availability only; null means any shift
+  shiftType     RotaShiftType?    @relation(fields: [shiftTypeId], references: [id], onDelete: SetNull)
+  shiftId       String? // swap only: the shift being given away
+  shift         Shift?            @relation("RotaRequestShift", fields: [shiftId], references: [id], onDelete: Cascade)
+  withStaffId   String? // swap only: who takes it
+  withStaff     StaffProfile?     @relation("RotaRequestSwapWith", fields: [withStaffId], references: [id], onDelete: Restrict)
+  returnShiftId String? // swap only: the shift taken in exchange, if any
+  returnShift   Shift?            @relation("RotaRequestReturnShift", fields: [returnShiftId], references: [id], onDelete: Cascade)
+  notes         String?
+  decisionNote  String?
+  decidedById   String?
+  decidedBy     User?             @relation("RotaRequestDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([staffId, startDate])
+  @@index([status, type])
+  @@index([withStaffId])
+  @@index([shiftId])
+  @@index([returnShiftId])
+  @@map("rota_requests")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
