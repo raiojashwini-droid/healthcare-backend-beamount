@@ -139,6 +139,7 @@ export async function createStaffProfile(data, actor, prisma) {
           department: data.department ?? null,
           employmentType: data.employmentType ?? null,
           employmentStatus: data.employmentStatus ?? 'ACTIVE',
+          contractedHours: data.contractedHours ?? null,
           startDate: data.startDate,
           endDate: data.endDate ?? null,
           nextOfKinName: data.nextOfKinName ?? null,
@@ -229,6 +230,7 @@ export async function updateStaffProfile(id, data, actor, prisma) {
           ...(data.department !== undefined ? { department: data.department } : {}),
           ...(data.employmentType !== undefined ? { employmentType: data.employmentType } : {}),
           ...(data.employmentStatus !== undefined ? { employmentStatus: data.employmentStatus } : {}),
+          ...(data.contractedHours !== undefined ? { contractedHours: data.contractedHours } : {}),
           ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
           ...(data.endDate !== undefined ? { endDate: data.endDate } : {}),
           ...(data.nextOfKinName !== undefined ? { nextOfKinName: data.nextOfKinName } : {}),
@@ -363,6 +365,7 @@ export async function deleteStaffProfile(id, prisma) {
           complianceItems: true,
           policyAcks: true,
           supervisions: true,
+          shifts: true,
         },
       },
     },
@@ -371,10 +374,10 @@ export async function deleteStaffProfile(id, prisma) {
     throw new AppError('Staff profile not found.', 404, 'RECORD_NOT_FOUND');
   }
 
-  const { trainingRecords, complianceItems, policyAcks, supervisions } = existing._count;
-  if (trainingRecords + complianceItems + policyAcks + supervisions > 0 || existing.hiredFrom) {
+  const { trainingRecords, complianceItems, policyAcks, supervisions, shifts } = existing._count;
+  if (trainingRecords + complianceItems + policyAcks + supervisions + shifts > 0 || existing.hiredFrom) {
     throw new AppError(
-      'Cannot delete staff profile with linked training, compliance, policy acknowledgement, supervision, or hire records. Set employment status to TERMINATED instead.',
+      'Cannot delete staff profile with linked training, compliance, policy acknowledgement, supervision, rota shift, or hire records. Set employment status to TERMINATED instead.',
       409,
       'STAFF_HAS_HISTORICAL_RECORDS'
     );

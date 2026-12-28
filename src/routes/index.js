@@ -27,6 +27,7 @@ import attachmentRoutes from './attachmentRoutes.js';
 import supervisionRoutes from './supervisionRoutes.js';
 import keyWorkerReportRoutes from './keyWorkerReportRoutes.js';
 import financeRoutes from './financeRoutes.js';
+import rotaRoutes from './rotaRoutes.js';
 
 const router = Router();
 
@@ -58,5 +59,6 @@ router.use('/attachments', attachmentRoutes);
 router.use('/supervisions', supervisionRoutes);
 router.use('/key-worker-reports', keyWorkerReportRoutes);
 router.use('/finance', financeRoutes);
+router.use('/rota', rotaRoutes);
 
 export default router;

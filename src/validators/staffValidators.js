@@ -47,6 +47,10 @@ export const createStaffSchema = z
     jobTitle: z.string().trim().min(2, 'Job title is required.').max(100),
     department: optionalNullableString(100),
     employmentType: optionalNullableString(60),
+    contractedHours: z
+      .union([z.literal(''), z.null(), z.coerce.number().min(0).max(168, 'Contracted hours must be 168 or less.')])
+      .optional()
+      .transform((v) => (v === '' ? null : v)),
     employmentStatus: z.enum(['ACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TERMINATED']).default('ACTIVE'),
     startDate: dateOnlySchema('Start date'),
     endDate: optionalNullableDate('End date'),
@@ -76,6 +80,10 @@ export const updateStaffSchema = z
     jobTitle: z.string().trim().min(2).max(100).optional(),
     department: optionalNullableString(100),
     employmentType: optionalNullableString(60),
+    contractedHours: z
+      .union([z.literal(''), z.null(), z.coerce.number().min(0).max(168, 'Contracted hours must be 168 or less.')])
+      .optional()
+      .transform((v) => (v === '' ? null : v)),
     employmentStatus: z.enum(['ACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TERMINATED']).optional(),
     startDate: dateOnlySchema('Start date').optional(),
     endDate: optionalNullableDate('End date'),

@@ -86,27 +86,27 @@ model User {
   medicationReviews   MedicationReview[]                   @relation("MedicationReviewedBy")
 
   // Phase 4 — HR, Staff Records, Recruitment & Training
-  staffProfile           StaffProfile?          @relation("StaffProfileUser")
-  maintenanceRequests    MaintenanceRequest[]   @relation("MaintenanceReportedBy")
+  staffProfile             StaffProfile?          @relation("StaffProfileUser")
+  maintenanceRequests      MaintenanceRequest[]   @relation("MaintenanceReportedBy")
   // Group 3A — Supervision & Key Worker
-  supervisedSessions        StaffSupervision[] @relation("SupervisionSupervisor")
-  acknowledgedSupervisions  StaffSupervision[] @relation("SupervisionAcknowledgedBy")
-  createdSupervisions       StaffSupervision[] @relation("SupervisionCreatedBy")
-  updatedSupervisions       StaffSupervision[] @relation("SupervisionUpdatedBy")
-  keyWorkerReports          KeyWorkerReport[]  @relation("KeyWorkerReportAuthor")
-  reviewedKeyWorkerReports  KeyWorkerReport[]  @relation("KeyWorkerReportReviewer")
-  createdStaffProfiles   StaffProfile[]         @relation("StaffProfileCreatedBy")
-  updatedStaffProfiles   StaffProfile[]         @relation("StaffProfileUpdatedBy")
-  createdStaffDocuments  StaffDocument[]        @relation("StaffDocumentCreatedBy")
-  updatedStaffDocuments  StaffDocument[]        @relation("StaffDocumentUpdatedBy")
-  managedVacancies       RecruitmentVacancy[]   @relation("VacancyHiringManager")
-  createdVacancies       RecruitmentVacancy[]   @relation("VacancyCreatedBy")
-  updatedVacancies       RecruitmentVacancy[]   @relation("VacancyUpdatedBy")
-  createdApplicants      RecruitmentApplicant[] @relation("ApplicantCreatedBy")
-  updatedApplicants      RecruitmentApplicant[] @relation("ApplicantUpdatedBy")
-  createdTrainingCourses TrainingCourse[]       @relation("TrainingCourseCreatedBy")
-  recordedTrainings      TrainingRecord[]       @relation("TrainingRecordedBy")
-  updatedTrainings       TrainingRecord[]       @relation("TrainingUpdatedBy")
+  supervisedSessions       StaffSupervision[]     @relation("SupervisionSupervisor")
+  acknowledgedSupervisions StaffSupervision[]     @relation("SupervisionAcknowledgedBy")
+  createdSupervisions      StaffSupervision[]     @relation("SupervisionCreatedBy")
+  updatedSupervisions      StaffSupervision[]     @relation("SupervisionUpdatedBy")
+  keyWorkerReports         KeyWorkerReport[]      @relation("KeyWorkerReportAuthor")
+  reviewedKeyWorkerReports KeyWorkerReport[]      @relation("KeyWorkerReportReviewer")
+  createdStaffProfiles     StaffProfile[]         @relation("StaffProfileCreatedBy")
+  updatedStaffProfiles     StaffProfile[]         @relation("StaffProfileUpdatedBy")
+  createdStaffDocuments    StaffDocument[]        @relation("StaffDocumentCreatedBy")
+  updatedStaffDocuments    StaffDocument[]        @relation("StaffDocumentUpdatedBy")
+  managedVacancies         RecruitmentVacancy[]   @relation("VacancyHiringManager")
+  createdVacancies         RecruitmentVacancy[]   @relation("VacancyCreatedBy")
+  updatedVacancies         RecruitmentVacancy[]   @relation("VacancyUpdatedBy")
+  createdApplicants        RecruitmentApplicant[] @relation("ApplicantCreatedBy")
+  updatedApplicants        RecruitmentApplicant[] @relation("ApplicantUpdatedBy")
+  createdTrainingCourses   TrainingCourse[]       @relation("TrainingCourseCreatedBy")
+  recordedTrainings        TrainingRecord[]       @relation("TrainingRecordedBy")
+  updatedTrainings         TrainingRecord[]       @relation("TrainingUpdatedBy")
 
   // Phase 5 — Policies & Compliance
   ownedPolicies          PolicyDocument[]        @relation("PolicyOwner")
@@ -120,19 +120,19 @@ model User {
   updatedCompliance      ComplianceRecord[]      @relation("ComplianceUpdatedBy")
 
   // Phase 6 — Audits & Action Plans
-  conductedAudits      AuditRecord[]  @relation("AuditAuditor")
-  createdAudits        AuditRecord[]  @relation("AuditCreatedBy")
-  updatedAudits        AuditRecord[]  @relation("AuditUpdatedBy")
-  createdAuditFindings AuditFinding[] @relation("AuditFindingCreatedBy")
-  financeEntries FinanceEntry[] @relation("FinanceEntryCreatedBy")
+  conductedAudits       AuditRecord[]   @relation("AuditAuditor")
+  createdAudits         AuditRecord[]   @relation("AuditCreatedBy")
+  updatedAudits         AuditRecord[]   @relation("AuditUpdatedBy")
+  createdAuditFindings  AuditFinding[]  @relation("AuditFindingCreatedBy")
+  financeEntries        FinanceEntry[]  @relation("FinanceEntryCreatedBy")
   // Group 3B — Audit Builder
   createdAuditTemplates AuditTemplate[] @relation("AuditTemplateCreatedBy")
   updatedAuditTemplates AuditTemplate[] @relation("AuditTemplateUpdatedBy")
   answeredAuditItems    AuditAnswer[]   @relation("AuditAnswerBy")
   signedOffAudits       AuditRecord[]   @relation("AuditSignedOffBy")
-  ownedActionPlans     ActionPlan[]   @relation("ActionPlanOwner")
-  createdActionPlans   ActionPlan[]   @relation("ActionPlanCreatedBy")
-  updatedActionPlans   ActionPlan[]   @relation("ActionPlanUpdatedBy")
+  ownedActionPlans      ActionPlan[]    @relation("ActionPlanOwner")
+  createdActionPlans    ActionPlan[]    @relation("ActionPlanCreatedBy")
+  updatedActionPlans    ActionPlan[]    @relation("ActionPlanUpdatedBy")
 
   // Staff Forum
   createdForumTopics   ForumTopic[]   @relation("ForumTopicCreatedBy")
@@ -168,6 +168,8 @@ model User {
   respondedFamilyFeedback  FamilyFeedbackItem[]          @relation("FamilyFeedbackRespondedBy")
   uploadedAttachments      Attachment[]                  @relation("AttachmentUploadedBy")
   deletedAttachments       Attachment[]                  @relation("AttachmentDeletedBy")
+
+  createdShifts Shift[] @relation("ShiftCreatedBy")
 
   @@index([roleId])
   @@map("users")
@@ -242,7 +244,7 @@ model ServiceUser {
   medicationRecords     MedicationRecord[]
   marAdministrations    MedicationAdministration[]
   diagnoses             ServiceUserDiagnosis[]
-  financeEntries FinanceEntry[]
+  financeEntries        FinanceEntry[]
   stockCounts           MedicationStockCount[]
   medicationReviews     MedicationReview[]
   complianceRecords     ComplianceRecord[]
@@ -788,6 +790,7 @@ model StaffProfile {
   department            String?
   employmentType        String?
   employmentStatus      EmploymentStatus @default(ACTIVE)
+  contractedHours       Float? // per week
   startDate             DateTime         @db.Date
   endDate               DateTime?        @db.Date
   nextOfKinName         String?
@@ -812,6 +815,7 @@ model StaffProfile {
   hiredFrom       RecruitmentApplicant?   @relation("HiredApplicantStaff")
   attachments     Attachment[]
   supervisions    StaffSupervision[]
+  shifts          Shift[]
 
   @@index([employmentStatus])
   @@index([lastName, firstName])
@@ -1131,18 +1135,18 @@ enum AuditAnswerResult {
 }
 
 model AuditTemplate {
-  id          String                 @id @default(uuid())
+  id          String         @id @default(uuid())
   title       String
   description String?
   auditType   String
-  frequency   AuditFrequency         @default(MONTHLY)
-  isActive    Boolean                @default(true)
+  frequency   AuditFrequency @default(MONTHLY)
+  isActive    Boolean        @default(true)
   createdById String
-  createdBy   User                   @relation("AuditTemplateCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy   User           @relation("AuditTemplateCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   updatedById String?
-  updatedBy   User?                  @relation("AuditTemplateUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  createdAt   DateTime               @default(now())
-  updatedAt   DateTime               @updatedAt
+  updatedBy   User?          @relation("AuditTemplateUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   sections AuditTemplateSection[]
   audits   AuditRecord[]
@@ -2121,4 +2125,60 @@ model MaintenanceRequest {
 
   @@index([status])
   @@map("maintenance_requests")
+}
+
+// Staff Rota
+
+model CareService {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shifts Shift[]
+
+  @@map("care_services")
+}
+
+model RotaShiftType {
+  id                String   @id @default(uuid())
+  name              String   @unique
+  startTime         String // HH:MM, UK time
+  endTime           String // HH:MM, UK time; not after startTime means the next day
+  breakMinutes      Int      @default(0)
+  countsTowardHours Boolean  @default(true)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  shifts Shift[]
+
+  @@map("rota_shift_types")
+}
+
+// No staffId means the shift is unfilled. Staff only see shifts that have publishedAt.
+model Shift {
+  id          String        @id @default(uuid())
+  serviceId   String
+  service     CareService   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  shiftTypeId String
+  shiftType   RotaShiftType @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  staffId     String?
+  staff       StaffProfile? @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  date        DateTime      @db.Date
+  startsAt    DateTime
+  endsAt      DateTime
+  role        String?
+  notes       String?
+  publishedAt DateTime?
+  createdById String
+  createdBy   User          @relation("ShiftCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([serviceId, date])
+  @@index([staffId, startsAt])
+  @@index([shiftTypeId])
+  @@map("shifts")
 }
