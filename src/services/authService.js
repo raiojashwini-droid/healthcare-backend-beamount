@@ -9,6 +9,7 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../utils/jwt.js';
+import { canReuseRefreshToken } from '../utils/refreshReuse.js';
 import { getDemoEmailForRole, isDemoAccountEmail } from '../utils/demoAccounts.js';
 
 export function sanitizeUser(user, configOverride = {}) {
@@ -228,8 +229,8 @@ export async function refreshUserSession({ rawRefreshToken, userAgent, ipAddress
     throw new AppError('Invalid refresh token.', 401, 'INVALID_REFRESH_TOKEN');
   }
 
-  // Replay / reuse detection: a previously rotated or revoked token was presented again
-  if (existingRecord.revokedAt !== null) {
+  // Ended by sign-out, a password change, or deactivation, not replaced by a newer token.
+  if (existingRecord.revokedAt && !existingRecord.replacedByTokenHash) {
     await prisma.refreshToken.updateMany({
       where: { familyId: existingRecord.familyId, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -271,11 +272,18 @@ export async function refreshUserSession({ rawRefreshToken, userAgent, ipAddress
     });
 
     if (rotated.count === 0) {
-      await tx.refreshToken.updateMany({
-        where: { familyId: existingRecord.familyId, revokedAt: null },
-        data: { revokedAt: now },
+      const current = await tx.refreshToken.findUnique({ where: { tokenHash: incomingHash } });
+      if (!(await canReuseRefreshToken(tx.refreshToken, current, now))) {
+        await tx.refreshToken.updateMany({
+          where: { familyId: existingRecord.familyId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return { reused: true };
+      }
+      await tx.refreshToken.update({
+        where: { id: existingRecord.id },
+        data: { replacedByTokenHash: newHash },
       });
-      return { reused: true };
     }
 
     await tx.refreshToken.create({

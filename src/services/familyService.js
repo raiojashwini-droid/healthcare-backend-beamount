@@ -5,6 +5,7 @@ import { getPrismaClient } from '../config/prisma.js';
 
 const prisma = getPrismaClient();
 import { AppError } from '../utils/AppError.js';
+import { canReuseRefreshToken } from '../utils/refreshReuse.js';
 import {
   assertAssignedServiceUserAccess,
   getAssignedServiceUserFilter,
@@ -348,7 +349,7 @@ export async function refreshFamilySession({ rawRefreshToken, userAgent, ipAddre
     include: { familyAccount: true },
   });
 
-  if (!existing || existing.revokedAt || existing.expiresAt < new Date() || existing.familyAccount.status !== 'ACTIVE') {
+  if (!existing || existing.expiresAt < new Date() || existing.familyAccount.status !== 'ACTIVE') {
     if (existing) {
       await prisma.familyRefreshToken.updateMany({
         where: { familyId: existing.familyId, revokedAt: null },
@@ -361,17 +362,25 @@ export async function refreshFamilySession({ rawRefreshToken, userAgent, ipAddre
   const nextRefresh = signFamilyRefreshToken(existing.familyAccount, existing.familyId);
   const nextHash = hashToken(nextRefresh);
 
-  await prisma.$transaction(async (tx) => {
+  const reused = await prisma.$transaction(async (tx) => {
     const res = await tx.familyRefreshToken.updateMany({
       where: { id: existing.id, revokedAt: null },
       data: { revokedAt: new Date(), replacedByTokenHash: nextHash },
     });
     if (res.count === 0) {
-      await tx.familyRefreshToken.updateMany({
-        where: { familyId: existing.familyId, revokedAt: null },
-        data: { revokedAt: new Date() },
+      const current = await tx.familyRefreshToken.findUnique({ where: { tokenHash: incomingHash } });
+      if (!(await canReuseRefreshToken(tx.familyRefreshToken, current))) {
+        await tx.familyRefreshToken.updateMany({
+          where: { familyId: existing.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        // Returned, not thrown: throwing here would undo the line above.
+        return true;
+      }
+      await tx.familyRefreshToken.update({
+        where: { id: existing.id },
+        data: { replacedByTokenHash: nextHash },
       });
-      throw new AppError('Refresh token reuse detected.', 401, 'REFRESH_TOKEN_REUSED');
     }
     await tx.familyRefreshToken.create({
       data: {
@@ -383,7 +392,9 @@ export async function refreshFamilySession({ rawRefreshToken, userAgent, ipAddre
         ipAddress,
       },
     });
+    return false;
   });
+  if (reused) throw new AppError('Refresh token reuse detected.', 401, 'REFRESH_TOKEN_REUSED');
 
   const accessToken = signFamilyAccessToken(existing.familyAccount);
   const me = await getFamilyMe(existing.familyAccountId);
@@ -392,8 +403,14 @@ export async function refreshFamilySession({ rawRefreshToken, userAgent, ipAddre
 
 export async function logoutFamily(rawRefreshToken) {
   if (!rawRefreshToken) return;
+  const record = await prisma.familyRefreshToken.findUnique({
+    where: { tokenHash: hashToken(rawRefreshToken) },
+    select: { familyId: true },
+  });
+  if (!record) return;
+  // The whole session, so an older token from it cannot be used again.
   await prisma.familyRefreshToken.updateMany({
-    where: { tokenHash: hashToken(rawRefreshToken), revokedAt: null },
+    where: { familyId: record.familyId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
 }

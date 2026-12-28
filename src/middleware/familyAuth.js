@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { getPrismaClient } from '../config/prisma.js';
@@ -30,6 +31,7 @@ export function signFamilyRefreshToken(familyAccount, familyId) {
       sub: familyAccount.id,
       familyId,
       tokenType: 'FAMILY',
+      jti: crypto.randomUUID(), // two tokens made in the same second must still differ
     },
     REFRESH_SECRET(),
     {
