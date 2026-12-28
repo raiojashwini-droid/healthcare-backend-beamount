@@ -273,7 +273,7 @@ export async function refreshUserSession({ rawRefreshToken, userAgent, ipAddress
 
     if (rotated.count === 0) {
       const current = await tx.refreshToken.findUnique({ where: { tokenHash: incomingHash } });
-      if (!(await canReuseRefreshToken(tx.refreshToken, current, now))) {
+      if (!(await canReuseRefreshToken(tx.refreshToken, current, now, newHash))) {
         await tx.refreshToken.updateMany({
           where: { familyId: existingRecord.familyId, revokedAt: null },
           data: { revokedAt: now },

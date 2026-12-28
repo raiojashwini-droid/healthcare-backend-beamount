@@ -369,7 +369,7 @@ export async function refreshFamilySession({ rawRefreshToken, userAgent, ipAddre
     });
     if (res.count === 0) {
       const current = await tx.familyRefreshToken.findUnique({ where: { tokenHash: incomingHash } });
-      if (!(await canReuseRefreshToken(tx.familyRefreshToken, current))) {
+      if (!(await canReuseRefreshToken(tx.familyRefreshToken, current, new Date(), nextHash))) {
         await tx.familyRefreshToken.updateMany({
           where: { familyId: existing.familyId, revokedAt: null },
           data: { revokedAt: new Date() },

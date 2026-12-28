@@ -12,7 +12,7 @@ const GRACE_MS = 60 * 1000;
  *
  * Any other reuse still means a copied token. `tokens` is the refresh token model to look in.
  */
-export async function canReuseRefreshToken(tokens, record, now = new Date()) {
+export async function canReuseRefreshToken(tokens, record, now = new Date(), newHash = null) {
   if (!record?.replacedByTokenHash) return false; // ended by sign-out or a password change
 
   if (now - record.revokedAt <= GRACE_MS) {
@@ -22,7 +22,10 @@ export async function canReuseRefreshToken(tokens, record, now = new Date()) {
 
   const { count } = await tokens.updateMany({
     where: { tokenHash: record.replacedByTokenHash, revokedAt: null },
-    data: { revokedAt: now },
+    data: {
+      revokedAt: now,
+      ...(newHash ? { replacedByTokenHash: newHash } : {}),
+    },
   });
   return count === 1;
 }

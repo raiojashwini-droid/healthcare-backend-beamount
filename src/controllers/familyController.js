@@ -52,11 +52,19 @@ export const postFamilyResetPassword = asyncHandler(async (req, res) => {
 });
 
 export const postFamilyRefresh = asyncHandler(async (req, res) => {
-  const result = await familyService.refreshFamilySession({
-    rawRefreshToken: req.cookies?.[FAMILY_COOKIE_NAME],
-    userAgent: req.get('user-agent'),
-    ipAddress: req.ip,
-  });
+  let result;
+  try {
+    result = await familyService.refreshFamilySession({
+      rawRefreshToken: req.cookies?.[FAMILY_COOKIE_NAME],
+      userAgent: req.get('user-agent'),
+      ipAddress: req.ip,
+    });
+  } catch (err) {
+    if (err?.statusCode === 401 || err?.statusCode === 403) {
+      res.clearCookie(FAMILY_COOKIE_NAME, { ...COOKIE_OPTIONS, maxAge: undefined });
+    }
+    throw err;
+  }
   res.cookie(FAMILY_COOKIE_NAME, result.refreshToken, COOKIE_OPTIONS);
   res.json({ success: true, data: { accessToken: result.accessToken, familyAccount: result.familyAccount } });
 });

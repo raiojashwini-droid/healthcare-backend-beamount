@@ -67,15 +67,23 @@ export const refresh = asyncHandler(async (req, res) => {
   const prisma = req.app.locals.prisma || getPrismaClient();
   const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
 
-  const result = await refreshUserSession(
-    {
-      rawRefreshToken,
-      userAgent: req.get('user-agent'),
-      ipAddress: req.ip,
-    },
-    prisma,
-    req.app.locals.demoConfig
-  );
+  let result;
+  try {
+    result = await refreshUserSession(
+      {
+        rawRefreshToken,
+        userAgent: req.get('user-agent'),
+        ipAddress: req.ip,
+      },
+      prisma,
+      req.app.locals.demoConfig
+    );
+  } catch (err) {
+    if (err?.statusCode === 401 || err?.statusCode === 403) {
+      res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions());
+    }
+    throw err;
+  }
 
   res.cookie(
     REFRESH_COOKIE_NAME,
