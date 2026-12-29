@@ -99,6 +99,11 @@ export const postIncidentDebrief = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { record } });
 });
 
+export const postServiceUserDebrief = asyncHandler(async (req, res) => {
+  const record = await careService.completeServiceUserDebrief(req.params.id, req.body, req.user, prisma);
+  res.json({ success: true, data: { record } });
+});
+
 export const postIncidentSignOff = asyncHandler(async (req, res) => {
   const record = await careService.signOffIncident(req.params.id, req.body, req.user, prisma);
   res.json({ success: true, data: { record } });

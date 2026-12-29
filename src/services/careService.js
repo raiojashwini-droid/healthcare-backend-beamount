@@ -4,6 +4,7 @@ import {
   assertAssignedServiceUserAccess,
   getAssignedServiceUserFilter,
 } from '../utils/assignmentAccess.js';
+import { assertStaffExist } from './restraintService.js';
 
 const USER_NAME_SELECT = { id: true, firstName: true, lastName: true };
 const SERVICE_USER_SELECT = {
@@ -547,6 +548,11 @@ const INCIDENT_INCLUDE = {
   serviceUser: { select: SERVICE_USER_SELECT },
   recordedBy: { select: USER_NAME_SELECT },
   debriefBy: { select: USER_NAME_SELECT },
+  debriefedStaff: { select: USER_NAME_SELECT },
+  suDebriefBy: { select: USER_NAME_SELECT },
+  restraintForms: { select: { id: true, signedOffAt: true, recordedById: true } },
+  notifications: { select: { id: true, type: true, otherType: true, status: true } },
+  reviews: { select: { type: true, completedAt: true } },
   signedOffBy: { select: USER_NAME_SELECT },
 };
 
@@ -564,7 +570,9 @@ export async function listIncidents(query, actor, prisma) {
     ...scopeWhere,
     ...(cats?.length ? { category: { in: cats } } : {}),
     ...(query.status ? { status: query.status } : {}),
-    ...(query.debriefPending ? { debriefAt: null } : {}),
+    ...(query.debriefPending
+      ? { OR: [{ debriefAt: null }, { suDebriefAt: null, signedOffAt: null }] }
+      : {}),
   };
 
   return paginate(
@@ -633,6 +641,8 @@ export async function completeIncidentDebrief(id, data, actor, prisma) {
     throw new AppError('Signed-off incidents are read-only and cannot be edited.', 409, 'INCIDENT_SIGNED_OFF');
   }
 
+  await assertStaffExist(data.debriefedStaffIds, prisma);
+
   return prisma.incidentReport.update({
     where: { id },
     data: {
@@ -640,7 +650,26 @@ export async function completeIncidentDebrief(id, data, actor, prisma) {
       debriefLearning: data.debriefLearning,
       debriefById: actor.id,
       debriefAt: new Date(),
+      debriefedStaff: { set: (data.debriefedStaffIds || []).map((staffId) => ({ id: staffId })) },
     },
+    include: INCIDENT_INCLUDE,
+  });
+}
+
+export async function completeServiceUserDebrief(id, data, actor, prisma) {
+  requireDb(prisma);
+  const existing = await prisma.incidentReport.findUnique({
+    where: { id },
+    select: { serviceUserId: true, signedOffAt: true },
+  });
+  if (!existing) throw new AppError('Incident report not found.', 404, 'RECORD_NOT_FOUND');
+  await assertAssignedServiceUserAccess(existing.serviceUserId, actor, prisma);
+  if (existing.signedOffAt) {
+    throw new AppError('Signed-off incidents are read-only and cannot be edited.', 409, 'INCIDENT_SIGNED_OFF');
+  }
+  return prisma.incidentReport.update({
+    where: { id },
+    data: { ...data, suDebriefById: actor.id, suDebriefAt: new Date() },
     include: INCIDENT_INCLUDE,
   });
 }
@@ -661,16 +690,47 @@ export async function signOffIncident(id, data, actor, prisma) {
     throw new AppError('Staff debrief must be completed before manager sign-off.', 400, 'DEBRIEF_REQUIRED');
   }
 
-  return prisma.incidentReport.update({
-    where: { id },
-    data: {
-      managementFeedback: data.managementFeedback,
-      signedOffById: actor.id,
-      signedOffAt: new Date(),
-      status: 'CLOSED',
-    },
-    include: INCIDENT_INCLUDE,
-  });
+  const types = data.notificationTypes || [];
+  try {
+    return await prisma.incidentReport.update({
+      // signedOffAt: null stops a double click from adding the notifications twice.
+      where: { id, signedOffAt: null },
+      data: {
+        managementFeedback: data.managementFeedback,
+        signedOffById: actor.id,
+        signedOffAt: new Date(),
+        status: 'CLOSED',
+        notificationRequired: types.length ? true : data.notificationRequired,
+        ...(types.length
+          ? {
+              notifications: {
+                create: types.map((type) => ({
+                  type,
+                  serviceUserId: existing.serviceUserId,
+                  createdById: actor.id,
+                })),
+              },
+            }
+          : {}),
+        ...(data.reviewType
+          ? {
+              reviews: {
+                connectOrCreate: {
+                  where: { incidentId_type: { incidentId: id, type: data.reviewType } },
+                  create: { type: data.reviewType, updatedById: actor.id },
+                },
+              },
+            }
+          : {}),
+      },
+      include: INCIDENT_INCLUDE,
+    });
+  } catch (err) {
+    if (err?.code === 'P2025') {
+      throw new AppError('Incident is already signed off.', 409, 'INCIDENT_SIGNED_OFF');
+    }
+    throw err;
+  }
 }
 
 // 7. Daily Handover

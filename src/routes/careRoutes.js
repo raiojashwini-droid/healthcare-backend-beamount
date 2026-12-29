@@ -3,6 +3,7 @@ import { authenticate, rejectDemoWrites, requirePermissions } from '../middlewar
 import { validateRequest } from '../middleware/validate.js';
 import { AppError } from '../utils/AppError.js';
 import * as careController from '../controllers/careController.js';
+import * as safetyController from '../controllers/safetyController.js';
 import {
   createActivitySchema,
   createAppointmentSchema,
@@ -25,6 +26,11 @@ import {
   updateDailyTaskSchema,
   updateIncidentSchema,
 } from '../validators/careValidators.js';
+import {
+  createRestraintSchema,
+  serviceUserDebriefSchema,
+  signOffRestraintSchema,
+} from '../validators/safetyValidators.js';
 
 const router = Router();
 
@@ -122,6 +128,31 @@ router.post(
   requirePermissions('care_plans:review'),
   validateRequest({ params: recordIdParamSchema, body: signOffIncidentSchema }),
   careController.postIncidentSignOff
+);
+router.post(
+  '/incidents/:id/service-user-debrief',
+  canWriteCare,
+  validateRequest({ params: recordIdParamSchema, body: serviceUserDebriefSchema }),
+  careController.postServiceUserDebrief
+);
+router.get('/staff-options', canWriteCare, safetyController.getStaffOptions);
+router.get(
+  '/incidents/:id/restraint-forms',
+  canViewCare,
+  validateRequest({ params: recordIdParamSchema }),
+  safetyController.getRestraintForms
+);
+router.post(
+  '/incidents/:id/restraint-forms',
+  canWriteCare,
+  validateRequest({ params: recordIdParamSchema, body: createRestraintSchema }),
+  safetyController.postRestraintForm
+);
+router.post(
+  '/restraint-forms/:id/sign-off',
+  requirePermissions('care_plans:review'),
+  validateRequest({ params: recordIdParamSchema, body: signOffRestraintSchema }),
+  safetyController.postRestraintSignOff
 );
 
 // Daily Handover

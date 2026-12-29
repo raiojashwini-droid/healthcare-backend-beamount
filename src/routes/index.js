@@ -29,6 +29,8 @@ import keyWorkerReportRoutes from './keyWorkerReportRoutes.js';
 import financeRoutes from './financeRoutes.js';
 import rotaRoutes from './rotaRoutes.js';
 import notificationRoutes from './notificationRoutes.js';
+import safetyIncidentRoutes from './safetyIncidentRoutes.js';
+import spotCheckRoutes from './spotCheckRoutes.js';
 
 const router = Router();
 
@@ -62,5 +64,7 @@ router.use('/key-worker-reports', keyWorkerReportRoutes);
 router.use('/finance', financeRoutes);
 router.use('/rota', rotaRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/safety-incidents', safetyIncidentRoutes);
+router.use('/spot-checks', spotCheckRoutes);
 
 export default router;

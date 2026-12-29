@@ -196,6 +196,16 @@ export const REPORT_DEFINITIONS = [
     supportedFilters: ['search', 'status', 'serviceUserId', 'dateFrom', 'dateTo'],
     statusOptions: ['OPEN', 'UNDER_REVIEW', 'FOLLOW_UP_REQUIRED', 'CLOSED'],
   },
+  {
+    key: 'physical-restraint',
+    category: 'CARE_MANAGEMENT',
+    categoryLabel: 'Care Management Reports',
+    title: 'Physical Restraint Report',
+    description: 'Restraint forms with reason, technique, staff involved, injuries, and manager sign-off.',
+    requiredPermissions: ['care_plans:review'],
+    supportedFilters: ['search', 'status', 'staffId', 'serviceUserId', 'dateFrom', 'dateTo'],
+    statusOptions: ['AWAITING_SIGN_OFF', 'SIGNED_OFF'],
+  },
 
   // D. Medication (MAR)
   {
@@ -1223,6 +1233,91 @@ export async function runReport(reportKey, query, actor, prisma, options = {}) {
       signedOff: r.signedOffAt ? formatDate(r.signedOffAt) : 'Pending',
       recordedBy: fullName(r.recordedBy),
       status: r.status,
+    }));
+  } else if (reportKey === 'physical-restraint') {
+    const assignedIds = await getAssignedServiceUserFilter(actor, prisma);
+    const contains = { contains: query.search, mode: 'insensitive' };
+    const incident = {
+      ...(assignedIds !== null ? { serviceUserId: { in: assignedIds } } : {}),
+      ...(query.serviceUserId ? { AND: [{ serviceUserId: query.serviceUserId }] } : {}),
+    };
+    const andClauses = [{ incident }];
+    if (query.status) andClauses.push({ signedOffAt: query.status === 'SIGNED_OFF' ? { not: null } : null });
+    if (dateRange) andClauses.push({ occurredAt: dateRange });
+    if (query.staffId) {
+      andClauses.push({
+        OR: [
+          { otherStaff: { some: { id: query.staffId } } },
+          { recordedBy: { staffProfile: { is: { id: query.staffId } } } },
+        ],
+      });
+    }
+    if (query.search) {
+      andClauses.push({
+        OR: [
+          { incident: { title: contains } },
+          { incident: { serviceUser: { firstName: contains } } },
+          { incident: { serviceUser: { lastName: contains } } },
+        ],
+      });
+    }
+    const where = { AND: andClauses };
+    const [rows, count, injuryCount, awaitingCount] = await Promise.all([
+      prisma.restraintForm.findMany({
+        where,
+        include: {
+          incident: { select: { title: true, serviceUser: { select: { firstName: true, lastName: true } } } },
+          recordedBy: { select: { firstName: true, lastName: true } },
+          signedOffBy: { select: { firstName: true, lastName: true } },
+          otherStaff: { select: { firstName: true, lastName: true } },
+        },
+        orderBy: [{ occurredAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      prisma.restraintForm.count({ where }),
+      prisma.restraintForm.count({
+        where: { AND: [...andClauses, { OR: [{ staffInjuries: { not: null } }, { personInjuries: { not: null } }] }] },
+      }),
+      prisma.restraintForm.count({ where: { AND: [...andClauses, { signedOffAt: null }] } }),
+    ]);
+
+    total = count;
+    summaryCards = [
+      { label: 'Total Restraint Forms', value: count },
+      { label: 'With Injuries', value: injuryCount },
+      { label: 'Awaiting Sign-Off', value: awaitingCount },
+    ];
+    columns = [
+      { key: 'occurredAt', label: 'Date / Time' },
+      { key: 'serviceUser', label: 'Person Restrained' },
+      { key: 'incident', label: 'Incident' },
+      { key: 'completedBy', label: 'Completed By' },
+      { key: 'otherStaff', label: 'Others Involved' },
+      { key: 'reasons', label: 'Reason' },
+      { key: 'techniques', label: 'Technique' },
+      { key: 'risk', label: 'Risk' },
+      { key: 'force', label: 'Force' },
+      { key: 'staffInjuries', label: 'Staff Injuries' },
+      { key: 'personInjuries', label: 'Person Injuries' },
+      { key: 'signedOff', label: 'Signed Off' },
+    ];
+    const words = (list, other) =>
+      list.map((v) => (v === 'OTHER' && other ? other : v.replaceAll('_', ' '))).join(', ') || '--';
+    items = rows.map((r) => ({
+      id: r.id,
+      occurredAt: formatDateTime(r.occurredAt),
+      serviceUser: fullName(r.incident.serviceUser),
+      incident: r.incident.title,
+      completedBy: fullName(r.recordedBy),
+      otherStaff: [...r.otherStaff.map(fullName), r.otherPeople].filter(Boolean).join(', ') || '--',
+      reasons: words(r.reasons, r.reasonOther),
+      techniques: words(r.techniques),
+      risk: r.riskLevel,
+      force: r.forceLevel,
+      staffInjuries: r.staffInjuries || 'None',
+      personInjuries: r.personInjuries || 'None',
+      signedOff: r.signedOffAt ? `${fullName(r.signedOffBy)} ${formatDate(r.signedOffAt)}`.trim() : 'Pending',
     }));
   } else if (
     reportKey === 'medication-administration' ||

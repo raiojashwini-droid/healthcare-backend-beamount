@@ -147,6 +147,15 @@ model User {
   reportedIncidents     IncidentReport[]         @relation("IncidentReportedBy")
   debriefedIncidents    IncidentReport[]         @relation("IncidentDebriefBy")
   signedOffIncidents    IncidentReport[]         @relation("IncidentSignedOffBy")
+  suDebriefedIncidents  IncidentReport[]         @relation("IncidentSuDebriefBy")
+  restraintForms          RestraintForm[]         @relation("RestraintRecordedBy")
+  signedOffRestraints     RestraintForm[]         @relation("RestraintSignedOffBy")
+  createdSpotChecks       SpotCheck[]             @relation("SpotCheckCreatedBy")
+  updatedSpotChecks       SpotCheck[]             @relation("SpotCheckUpdatedBy")
+  statutoryNotifications  StatutoryNotification[] @relation("StatutoryNotificationCreatedBy")
+  updatedNotifications    StatutoryNotification[] @relation("StatutoryNotificationUpdatedBy")
+  updatedIncidentReviews  IncidentReview[]        @relation("IncidentReviewUpdatedBy")
+  completedIncidentReviews IncidentReview[]       @relation("IncidentReviewCompletedBy")
   recordedHandovers     ShiftHandover[]          @relation("HandoverRecordedBy")
   createdDailyTasks     DailyTaskCheck[]         @relation("DailyTaskCreatedBy")
   completedDailyTasks   DailyTaskCheck[]         @relation("DailyTaskCompletedBy")
@@ -257,6 +266,8 @@ model ServiceUser {
   activities            ServiceUserActivity[]
   appointments          ServiceUserAppointment[]
   incidentReports       IncidentReport[]
+  spotChecks            SpotCheck[]
+  statutoryNotifications StatutoryNotification[]
   shiftHandovers        ShiftHandover[]
   dailyTaskChecks       DailyTaskCheck[]
   familyLinks           ServiceUserFamilyLink[]
@@ -820,6 +831,9 @@ model StaffProfile {
   shifts          Shift[]
   rotaRequests    RotaRequest[]           @relation("RotaRequestStaff")
   swapsOffered    RotaRequest[]           @relation("RotaRequestSwapWith")
+  incidentDebriefs IncidentReport[]       @relation("IncidentDebriefedStaff")
+  restraintsInvolved RestraintForm[]      @relation("RestraintOtherStaff")
+  spotChecks      SpotCheck[]             @relation("SpotCheckStaff")
 
   @@index([employmentStatus])
   @@index([lastName, firstName])
@@ -1529,12 +1543,22 @@ model IncidentReport {
   debriefById             String?
   debriefBy               User?            @relation("IncidentDebriefBy", fields: [debriefById], references: [id], onDelete: SetNull)
   debriefAt               DateTime?
+  debriefedStaff          StaffProfile[]   @relation("IncidentDebriefedStaff")
+  suDebriefNotes          String?
+  suDebriefSupport        String?
+  suDebriefById           String?
+  suDebriefBy             User?            @relation("IncidentSuDebriefBy", fields: [suDebriefById], references: [id], onDelete: SetNull)
+  suDebriefAt             DateTime?
   managementFeedback      String?
   signedOffById           String?
   signedOffBy             User?            @relation("IncidentSignedOffBy", fields: [signedOffById], references: [id], onDelete: SetNull)
   signedOffAt             DateTime?
+  notificationRequired    Boolean?
   recordedById            String
   recordedBy              User             @relation("IncidentReportedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  restraintForms          RestraintForm[]
+  notifications           StatutoryNotification[]
+  reviews                 IncidentReview[]
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
 
@@ -2268,4 +2292,118 @@ model Notification {
 
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+/// One staff member's own account of a physical restraint; an incident can have several.
+model RestraintForm {
+  id                   String         @id @default(uuid())
+  incidentId           String
+  incident             IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  recordedById         String
+  recordedBy           User           @relation("RestraintRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  occurredAt           DateTime
+  locations            String[]
+  locationOther        String?
+  reasons              String[]
+  reasonOther          String?
+  deEscalationUsed     Boolean
+  deEscalationDetails  String?
+  weaponsInvolved      Boolean
+  weaponTypes          String[]
+  weaponOther          String?
+  riskLevel            String
+  forceLevel           String
+  feelings             String?
+  techniques           String[]
+  otherStaff           StaffProfile[] @relation("RestraintOtherStaff")
+  otherPeople          String?
+  staffInjuries        String?
+  personInjuries       String?
+  statement            String
+  primaryRole          String?
+  details              String?
+  signature            String
+  signedAt             DateTime       @default(now())
+  signOffComments      String?
+  signedOffById        String?
+  signedOffBy          User?          @relation("RestraintSignedOffBy", fields: [signedOffById], references: [id], onDelete: SetNull)
+  signedOffAt          DateTime?
+  createdAt            DateTime       @default(now())
+
+  @@index([incidentId])
+  @@index([occurredAt])
+  @@map("restraint_forms")
+}
+
+model SpotCheck {
+  id                  String         @id @default(uuid())
+  serviceUserId       String
+  serviceUser         ServiceUser    @relation(fields: [serviceUserId], references: [id], onDelete: Restrict)
+  visitDate           DateTime       @db.Date
+  arrivalTime         String
+  departureTime       String
+  careStaff           StaffProfile[] @relation("SpotCheckStaff")
+  careStaffOther      String?
+  /// { discussion | practice | checks: { task, observations, comments } }
+  summary             Json
+  /// { question key: { satisfactory, improvements, concerns } }
+  assessment          Json
+  comments            String?
+  actions             String?
+  supervisorSignature String
+  staffSignature      String?
+  personSignature     String?
+  createdById         String
+  createdBy           User           @relation("SpotCheckCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById         String?
+  updatedBy           User?          @relation("SpotCheckUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([serviceUserId, visitDate])
+  @@map("spot_checks")
+}
+
+model StatutoryNotification {
+  id            String          @id @default(uuid())
+  type          String
+  otherType     String?
+  status        String          @default("TO_SEND")
+  incidentId    String?
+  incident      IncidentReport? @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  serviceUserId String?
+  serviceUser   ServiceUser?    @relation(fields: [serviceUserId], references: [id], onDelete: Restrict)
+  sentOn        DateTime?       @db.Date
+  reference     String?
+  details       String?
+  outcome       String?
+  createdById   String
+  createdBy     User            @relation("StatutoryNotificationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById   String?
+  updatedBy     User?           @relation("StatutoryNotificationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([incidentId])
+  @@index([status, type])
+  @@map("statutory_notifications")
+}
+
+/// type is POST_INCIDENT (short) or LEARNING (longer, human factors).
+model IncidentReview {
+  id            String         @id @default(uuid())
+  incidentId    String
+  incident      IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  type          String
+  content       Json           @default("{}")
+  updatedById   String
+  updatedBy     User           @relation("IncidentReviewUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  completedById String?
+  completedBy   User?          @relation("IncidentReviewCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  completedAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([incidentId, type])
+  @@map("incident_reviews")
 }

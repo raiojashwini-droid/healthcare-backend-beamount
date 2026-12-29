@@ -368,6 +368,9 @@ export async function deleteStaffProfile(id, prisma) {
           shifts: true,
           rotaRequests: true,
           swapsOffered: true,
+          incidentDebriefs: true,
+          restraintsInvolved: true,
+          spotChecks: true,
         },
       },
     },
@@ -376,12 +379,10 @@ export async function deleteStaffProfile(id, prisma) {
     throw new AppError('Staff profile not found.', 404, 'RECORD_NOT_FOUND');
   }
 
-  const { trainingRecords, complianceItems, policyAcks, supervisions, shifts, rotaRequests, swapsOffered } = existing._count;
-  const linked =
-    trainingRecords + complianceItems + policyAcks + supervisions + shifts + rotaRequests + swapsOffered;
+  const linked = Object.values(existing._count).reduce((sum, n) => sum + n, 0);
   if (linked > 0 || existing.hiredFrom) {
     throw new AppError(
-      'Cannot delete staff profile with linked training, compliance, policy acknowledgement, supervision, rota, or hire records. Set employment status to TERMINATED instead.',
+      'Cannot delete staff profile with linked training, compliance, policy acknowledgement, supervision, rota, incident, spot check, or hire records. Set employment status to TERMINATED instead.',
       409,
       'STAFF_HAS_HISTORICAL_RECORDS'
     );

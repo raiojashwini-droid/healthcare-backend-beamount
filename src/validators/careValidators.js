@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { optionalNullableDate, optionalNullableString } from './common.js';
+import { NOTIFICATION_TYPES, REVIEW_TYPES, debriefStaffIdsSchema } from './safetyValidators.js';
 
 export const serviceUserIdParamSchema = z.object({
   serviceUserId: z.string().uuid('Invalid service user ID.'),
@@ -192,6 +193,7 @@ export const debriefIncidentSchema = z.object({
     .trim()
     .min(5, 'Learning reflection must be at least 5 characters.')
     .max(4000, 'Learning reflection must be 4000 characters or less.'),
+  debriefedStaffIds: debriefStaffIdsSchema,
 });
 
 export const signOffIncidentSchema = z.object({
@@ -200,6 +202,10 @@ export const signOffIncidentSchema = z.object({
     .trim()
     .min(10, 'Management feedback must be at least 10 characters.')
     .max(4000, 'Management feedback must be 4000 characters or less.'),
+  notificationRequired: z.boolean().optional(),
+  // Each one is added to the register as "to send".
+  notificationTypes: z.array(z.enum(NOTIFICATION_TYPES).exclude(['OTHER'])).max(5).default([]).transform((v) => [...new Set(v)]),
+  reviewType: z.enum(REVIEW_TYPES).nullish(),
 });
 
 export const createHandoverSchema = z.object({
