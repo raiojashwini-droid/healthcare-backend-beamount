@@ -70,6 +70,10 @@ export const listAuditsQuerySchema = z.object({
   auditorId: z.string().uuid().optional(),
   serviceUserId: z.string().uuid().optional(),
   search: z.string().trim().max(100).optional().default(''),
+  groupByServiceUser: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export const createAuditSchema = z.object({

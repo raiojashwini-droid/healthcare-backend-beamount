@@ -17,6 +17,10 @@ export const listActionPlansQuerySchema = z.object({
   serviceUserId: z.string().uuid().optional(),
   search: z.string().trim().max(100).optional().default(''),
   sort: z.enum(['dueDate_asc', 'createdAt_asc']).optional().default('dueDate_asc'),
+  groupByServiceUser: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export const createActionPlanSchema = z.object({

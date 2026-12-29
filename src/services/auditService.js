@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { SERVICE_USER_ORDER } from '../utils/serviceUserOrder.js';
 import { attachmentDeleteOp, destroyStoredFiles, findAttachmentsForEntities } from './attachmentService.js';
 import { rethrowIfConflict } from '../utils/staffLinking.js';
 
@@ -86,7 +87,7 @@ export function computeNextDueDate(auditDate, frequency) {
 
 export async function listAudits(query, prisma) {
   requireDb(prisma);
-  const { page = 1, limit = 10, status, auditorId, serviceUserId, search = '' } = query;
+  const { page = 1, limit = 10, status, auditorId, serviceUserId, search = '', groupByServiceUser } = query;
   const where = {};
 
   if (status) where.status = status;
@@ -111,7 +112,7 @@ export async function listAudits(query, prisma) {
         template: { select: { id: true, title: true, frequency: true } },
         _count: { select: { findings: true, answers: true } },
       },
-      orderBy: [{ auditDate: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [...(groupByServiceUser ? SERVICE_USER_ORDER : []), { auditDate: 'desc' }, { createdAt: 'desc' }],
       skip,
       take: limit,
     }),

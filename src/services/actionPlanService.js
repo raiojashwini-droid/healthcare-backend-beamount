@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { SERVICE_USER_ORDER } from '../utils/serviceUserOrder.js';
 import { rethrowIfConflict } from '../utils/staffLinking.js';
 
 function requireDb(prisma) {
@@ -9,7 +10,18 @@ function requireDb(prisma) {
 
 export async function listActionPlans(query, prisma) {
   requireDb(prisma);
-  const { page = 1, limit = 10, sourceModule, priority, status, ownerId, serviceUserId, search = '', sort = 'dueDate_asc' } = query;
+  const {
+    page = 1,
+    limit = 10,
+    sourceModule,
+    priority,
+    status,
+    ownerId,
+    serviceUserId,
+    search = '',
+    sort = 'dueDate_asc',
+    groupByServiceUser,
+  } = query;
   const where = {};
 
   if (sourceModule) where.sourceModule = sourceModule;
@@ -36,7 +48,10 @@ export async function listActionPlans(query, prisma) {
         complianceRecord: { select: { id: true, complianceRef: true, scope: true } },
         riskControlAction: { select: { id: true, description: true, riskAssessmentId: true } },
       },
-      orderBy: sort === 'createdAt_asc' ? [{ createdAt: 'asc' }] : [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [
+        ...(groupByServiceUser ? SERVICE_USER_ORDER : []),
+        ...(sort === 'createdAt_asc' ? [{ createdAt: 'asc' }] : [{ dueDate: 'asc' }, { createdAt: 'desc' }]),
+      ],
       skip,
       take: limit,
     }),
