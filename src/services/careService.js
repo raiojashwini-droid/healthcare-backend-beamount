@@ -4,7 +4,7 @@ import {
   assertAssignedServiceUserAccess,
   getAssignedServiceUserFilter,
 } from '../utils/assignmentAccess.js';
-import { assertStaffExist } from './restraintService.js';
+import { assertStaffExist, restraintFormData } from './restraintService.js';
 
 const USER_NAME_SELECT = { id: true, firstName: true, lastName: true };
 const SERVICE_USER_SELECT = {
@@ -588,6 +588,8 @@ export async function createIncident(data, actor, prisma) {
   requireDb(prisma);
   await assertAssignedServiceUserAccess(data.serviceUserId, actor, prisma);
   await assertServiceUserExists(data.serviceUserId, prisma);
+  // Saved with the incident, so a failure never leaves one without the other.
+  const restraintForm = data.restraintForm && (await restraintFormData(data.restraintForm, actor, prisma));
 
   return prisma.incidentReport.create({
     data: {
@@ -603,6 +605,7 @@ export async function createIncident(data, actor, prisma) {
       followUpActions: data.followUpActions,
       safeguardingReferralRef: data.safeguardingReferralRef,
       recordedById: actor.id,
+      ...(restraintForm ? { restraintForms: { create: restraintForm } } : {}),
     },
     include: INCIDENT_INCLUDE,
   });

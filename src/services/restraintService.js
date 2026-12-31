@@ -30,19 +30,19 @@ export async function listRestraintForms(incidentId, actor, prisma) {
   });
 }
 
-export async function createRestraintForm(incidentId, { otherStaffIds, ...data }, actor, prisma) {
+/** Checks the linked staff and returns the row to save, without its incident. */
+export async function restraintFormData({ otherStaffIds, ...data }, actor, prisma) {
+  await assertStaffExist(otherStaffIds, prisma);
+  return { ...data, recordedById: actor.id, otherStaff: { connect: otherStaffIds.map((id) => ({ id })) } };
+}
+
+export async function createRestraintForm(incidentId, data, actor, prisma) {
   const incident = await loadIncident(incidentId, actor, prisma);
   if (incident.signedOffAt) {
     throw new AppError('Signed-off incidents are read-only and cannot be edited.', 409, 'INCIDENT_SIGNED_OFF');
   }
-  await assertStaffExist(otherStaffIds, prisma);
   return prisma.restraintForm.create({
-    data: {
-      ...data,
-      incidentId,
-      recordedById: actor.id,
-      otherStaff: { connect: otherStaffIds.map((id) => ({ id })) },
-    },
+    data: { ...(await restraintFormData(data, actor, prisma)), incidentId },
     include: INCLUDE,
   });
 }

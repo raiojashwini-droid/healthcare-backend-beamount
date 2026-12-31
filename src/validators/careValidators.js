@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { optionalNullableDate, optionalNullableString } from './common.js';
-import { NOTIFICATION_TYPES, REVIEW_TYPES, debriefStaffIdsSchema } from './safetyValidators.js';
+import { NOTIFICATION_TYPES, REVIEW_TYPES, createRestraintSchema, debriefStaffIdsSchema } from './safetyValidators.js';
 
 export const serviceUserIdParamSchema = z.object({
   serviceUserId: z.string().uuid('Invalid service user ID.'),
@@ -174,6 +174,7 @@ export const createIncidentSchema = z.object({
   immediateAction: optionalNullableString(2000),
   followUpActions: optionalNullableString(2000),
   safeguardingReferralRef: optionalNullableString(100),
+  restraintForm: createRestraintSchema.nullish(),
 });
 
 export const updateIncidentSchema = z.object({
