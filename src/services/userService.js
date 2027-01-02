@@ -41,7 +41,7 @@ function revokeSessions(tx, userId) {
  * Deactivates the login of an employee whose staff profile is TERMINATED and ends their sessions.
  * Must run inside the transaction that saves the staff profile.
  */
-export async function deactivateTerminatedLogin(tx, userId, actor) {
+export async function deactivateTerminatedLogin(tx, userId, actor, verb = 'terminate') {
   const user = await tx.user.findUnique({
     where: { id: userId },
     select: { isActive: true, role: { select: { name: true } } },
@@ -50,7 +50,7 @@ export async function deactivateTerminatedLogin(tx, userId, actor) {
 
   if (userId === actor.id) {
     throw new AppError(
-      'You cannot terminate your own staff profile because it would deactivate your login.',
+      `You cannot ${verb} your own staff profile because it would deactivate your login.`,
       400,
       'SELF_DEACTIVATION_FORBIDDEN'
     );
@@ -59,14 +59,14 @@ export async function deactivateTerminatedLogin(tx, userId, actor) {
     // Staff managers can edit staff profiles but must not be able to lock out administrators.
     if (!actor.permissions.includes('users:manage')) {
       throw new AppError(
-        'Only an administrator can terminate an employee whose login has the ADMIN role.',
+        `Only an administrator can ${verb} an employee whose login has the ADMIN role.`,
         403,
         'FORBIDDEN'
       );
     }
     await assertAnotherActiveAdmin(
       tx,
-      'Cannot terminate this employee because their login is the last active ADMIN user.'
+      `Cannot ${verb} this employee because their login is the last active ADMIN user.`
     );
   }
 
@@ -80,6 +80,7 @@ export async function listUsers(prisma) {
   }
 
   const users = await prisma.user.findMany({
+    where: { deletedAt: null },
     select: USER_PUBLIC_SELECT,
     orderBy: { createdAt: 'desc' },
   });
@@ -149,7 +150,7 @@ export async function updateUser(id, data, actorId, prisma) {
 
   const updated = await prisma.$transaction(async (tx) => {
     const existingUser = await tx.user.findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
       select: { id: true, isActive: true, roleId: true, role: { select: { name: true } } },
     });
     if (!existingUser) {
@@ -207,7 +208,7 @@ export async function resetUserPassword(id, password, actorId, prisma) {
 
   const passwordHash = await bcrypt.hash(password, 12);
   await prisma.$transaction(async (tx) => {
-    const { count } = await tx.user.updateMany({ where: { id }, data: { passwordHash } });
+    const { count } = await tx.user.updateMany({ where: { id, deletedAt: null }, data: { passwordHash } });
     if (count === 0) {
       throw new AppError('User account not found.', 404, 'RECORD_NOT_FOUND');
     }

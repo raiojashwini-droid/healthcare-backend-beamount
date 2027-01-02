@@ -28,6 +28,7 @@ const NOTE_SELECT = {
   category: true,
   noteText: true,
   structuredDetails: true,
+  bodyMap: true,
   hasConcern: true,
   escalationRequired: true,
   escalationNotes: true,

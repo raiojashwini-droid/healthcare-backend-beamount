@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bodyMapSchema } from './bodyMapValidators.js';
 import { optionalNullableDate, optionalNullableString } from './common.js';
 import { NOTIFICATION_TYPES, REVIEW_TYPES, createRestraintSchema, debriefStaffIdsSchema } from './safetyValidators.js';
 
@@ -104,6 +105,7 @@ export const createPersonalCareSchema = z.object({
   dignityChecked: z.boolean().default(true),
   independenceNotes: optionalNullableString(1000),
   notes: z.string().trim().min(3, 'Care notes must be at least 3 characters.').max(2000, 'Care notes must be 2000 characters or less.'),
+  bodyMap: bodyMapSchema,
 });
 
 export const createActivitySchema = z.object({
@@ -175,6 +177,7 @@ export const createIncidentSchema = z.object({
   followUpActions: optionalNullableString(2000),
   safeguardingReferralRef: optionalNullableString(100),
   restraintForm: createRestraintSchema.nullish(),
+  bodyMap: bodyMapSchema,
 });
 
 export const updateIncidentSchema = z.object({

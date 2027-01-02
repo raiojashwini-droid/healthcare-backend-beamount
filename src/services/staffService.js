@@ -46,7 +46,7 @@ export async function listLinkableUsers(prisma) {
 export async function listStaffProfiles(query, prisma, actor) {
   requireDb(prisma);
   const { page = 1, limit = 10, employmentStatus, department, search = '' } = query;
-  const where = {};
+  const where = { deletedAt: null };
 
   if (employmentStatus) where.employmentStatus = employmentStatus;
   if (department) where.department = { contains: department, mode: 'insensitive' };
@@ -86,7 +86,7 @@ export async function listStaffProfiles(query, prisma, actor) {
 export async function getStaffProfileById(id, prisma, actor) {
   requireDb(prisma);
   const staff = await prisma.staffProfile.findUnique({
-    where: { id },
+    where: { id, deletedAt: null },
     include: {
       ...STAFF_INCLUDE,
       documents: { orderBy: [{ expiryDate: 'asc' }, { createdAt: 'desc' }] },
@@ -172,7 +172,7 @@ export async function updateStaffProfile(id, data, actor, prisma) {
   try {
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.staffProfile.findUnique({
-        where: { id },
+        where: { id, deletedAt: null },
         select: {
           id: true,
           userId: true,
@@ -279,7 +279,7 @@ export async function updateStaffProfile(id, data, actor, prisma) {
 
 export async function addStaffDocument(staffId, data, actorId, prisma) {
   requireDb(prisma);
-  const staff = await prisma.staffProfile.findUnique({ where: { id: staffId }, select: { id: true } });
+  const staff = await prisma.staffProfile.findUnique({ where: { id: staffId, deletedAt: null }, select: { id: true } });
   if (!staff) {
     throw new AppError('Staff profile not found.', 404, 'STAFF_NOT_FOUND');
   }
@@ -349,15 +349,69 @@ export async function deleteStaffDocument(staffId, docId, prisma) {
   return { deletedId: docId };
 }
 
-export async function deleteStaffProfile(id, prisma) {
+/** Frees the unique email, so the person can be added again later. */
+const deletedEmail = (id, email) => `deleted-${id.slice(0, 8)}-${email}`;
+
+/** Closes the login and hides the profile. Everything the person recorded stays, with their name. */
+async function archiveStaff(id, actor, prisma) {
+  const now = new Date();
+  const today = new Date(now.toISOString().slice(0, 10));
+
+  return prisma.$transaction(async (tx) => {
+    const staff = await tx.staffProfile.findUnique({
+      where: { id, deletedAt: null },
+      select: { userId: true, email: true, startDate: true, endDate: true, user: { select: { email: true } } },
+    });
+    if (!staff) throw new AppError('Staff profile not found.', 404, 'RECORD_NOT_FOUND');
+
+    if (staff.userId) {
+      await deactivateTerminatedLogin(tx, staff.userId, actor, 'delete');
+      await tx.user.update({
+        where: { id: staff.userId },
+        data: { deletedAt: now, email: deletedEmail(staff.userId, staff.user.email) },
+      });
+      await tx.serviceUserAssignment.updateMany({
+        where: { userId: staff.userId, isActive: true },
+        data: { isActive: false, endsAt: now },
+      });
+    }
+
+    // Requests that no longer apply. Past leave and sickness stay.
+    await tx.rotaRequest.updateMany({
+      where: {
+        OR: [
+          { status: 'PENDING', OR: [{ staffId: id }, { withStaffId: id }] },
+          { status: 'APPROVED', type: { not: 'SWAP' }, staffId: id, startDate: { gt: today } },
+        ],
+      },
+      data: { status: 'CANCELLED' },
+    });
+    await tx.shift.updateMany({ where: { staffId: id, startsAt: { gt: now } }, data: { staffId: null } });
+
+    await tx.staffProfile.update({
+      where: { id },
+      data: {
+        deletedAt: now,
+        email: deletedEmail(id, staff.email),
+        employmentStatus: 'TERMINATED',
+        endDate: staff.endDate ?? (staff.startDate > today ? staff.startDate : today),
+        updatedById: actor.id,
+      },
+    });
+    return { deletedId: id, userId: staff.userId };
+  });
+}
+
+export async function deleteStaffProfile(id, actor, prisma) {
   if (!prisma) {
     throw new AppError('Database connection is not configured.', 503, 'DATABASE_UNAVAILABLE');
   }
 
   const existing = await prisma.staffProfile.findUnique({
-    where: { id },
+    where: { id, deletedAt: null },
     select: {
       id: true,
+      userId: true,
       hiredFrom: { select: { id: true } },
       _count: {
         select: {
@@ -380,14 +434,11 @@ export async function deleteStaffProfile(id, prisma) {
   }
 
   const linked = Object.values(existing._count).reduce((sum, n) => sum + n, 0);
-  if (linked > 0 || existing.hiredFrom) {
-    throw new AppError(
-      'Cannot delete staff profile with linked training, compliance, policy acknowledgement, supervision, rota, incident, spot check, or hire records. Set employment status to TERMINATED instead.',
-      409,
-      'STAFF_HAS_HISTORICAL_RECORDS'
-    );
+  if (linked > 0 || existing.hiredFrom || existing.userId) {
+    return archiveStaff(id, actor, prisma);
   }
 
+  // Nothing was ever recorded for this profile, so it can be removed completely.
   const docs = await prisma.staffDocument.findMany({ where: { staffId: id }, select: { id: true } });
   const files = await findAttachmentsForEntities(
     [

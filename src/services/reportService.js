@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { AppError } from '../utils/AppError.js';
 import { NUTRITION_LOG_WHERE } from '../utils/nutritionLogs.js';
 import {
@@ -185,6 +186,16 @@ export const REPORT_DEFINITIONS = [
     requiredPermissions: ['daily_care_notes:view'],
     supportedFilters: ['search', 'status', 'serviceUserId', 'dateFrom', 'dateTo'],
     statusOptions: ['OPEN', 'UNDER_REVIEW', 'FOLLOW_UP_REQUIRED', 'CLOSED'],
+  },
+  {
+    key: 'body-map',
+    category: 'CARE_MANAGEMENT',
+    categoryLabel: 'Care Management Reports',
+    title: 'Body Map Report',
+    description: 'Marks and injuries recorded on body maps, from incident reports and personal care notes.',
+    requiredPermissions: ['daily_care_notes:view'],
+    supportedFilters: ['search', 'serviceUserId', 'dateFrom', 'dateTo'],
+    statusOptions: [],
   },
   {
     key: 'safeguarding',
@@ -415,6 +426,7 @@ export async function runReport(reportKey, query, actor, prisma, options = {}) {
 
   if (reportKey === 'staff-directory' || reportKey === 'staff-status') {
     const where = {
+      deletedAt: null,
       ...(query.status ? { employmentStatus: query.status } : {}),
       ...(query.category ? { department: { contains: query.category, mode: 'insensitive' } } : {}),
       ...(dateRange ? { startDate: dateRange } : {}),
@@ -1234,6 +1246,71 @@ export async function runReport(reportKey, query, actor, prisma, options = {}) {
       recordedBy: fullName(r.recordedBy),
       status: r.status,
     }));
+  } else if (reportKey === 'body-map') {
+    const assignedIds = await getAssignedServiceUserFilter(actor, prisma);
+    const scope = [
+      { bodyMap: { not: Prisma.DbNull } },
+      ...(assignedIds !== null ? [{ serviceUserId: { in: assignedIds } }] : []),
+      ...(query.serviceUserId ? [{ serviceUserId: query.serviceUserId }] : []),
+    ];
+    const people = {
+      serviceUser: { select: { firstName: true, lastName: true } },
+      recordedBy: { select: { firstName: true, lastName: true } },
+    };
+    const [incidents, notes] = await Promise.all([
+      prisma.incidentReport.findMany({
+        where: { AND: [...scope, ...(dateRange ? [{ occurredAt: dateRange }] : [])] },
+        select: { id: true, occurredAt: true, title: true, bodyMap: true, ...people },
+        orderBy: { occurredAt: 'desc' },
+        take: MAX_EXPORT_ROWS,
+      }),
+      prisma.dailyCareNote.findMany({
+        where: { AND: [...scope, ...(dateRange ? [{ activityAt: dateRange }] : [])] },
+        select: { id: true, activityAt: true, category: true, bodyMap: true, ...people },
+        orderBy: { activityAt: 'desc' },
+        take: MAX_EXPORT_ROWS,
+      }),
+    ]);
+
+    // One row per mark. Marks are inside each record, so search and paging happen here.
+    const search = query.search?.toLowerCase();
+    const marks = [
+      ...incidents.map((r) => ({ ...r, at: r.occurredAt, source: `Incident: ${r.title}` })),
+      ...notes.map((r) => ({ ...r, at: r.activityAt, source: `Care note: ${r.category}` })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .flatMap((r) =>
+        r.bodyMap.map((m, i) => ({
+          id: `${r.id}-${i}`,
+          recordedAt: formatDateTime(r.at),
+          serviceUser: fullName(r.serviceUser),
+          region: m.region,
+          view: m.view === 'BACK' ? 'Back' : 'Front',
+          type: m.type.replaceAll('_', ' '),
+          note: m.note || '--',
+          source: r.source,
+          recordedBy: fullName(r.recordedBy),
+        }))
+      )
+      .filter((m) => !search || Object.values(m).some((v) => v.toLowerCase().includes(search)));
+
+    total = marks.length;
+    summaryCards = [
+      { label: 'Total Marks', value: total },
+      { label: 'From Incidents', value: marks.filter((m) => m.source.startsWith('Incident')).length },
+      { label: 'From Care Notes', value: marks.filter((m) => m.source.startsWith('Care note')).length },
+    ];
+    columns = [
+      { key: 'recordedAt', label: 'Date / Time' },
+      { key: 'serviceUser', label: 'Service User' },
+      { key: 'region', label: 'Body Part' },
+      { key: 'view', label: 'Side' },
+      { key: 'type', label: 'Type' },
+      { key: 'note', label: 'Notes' },
+      { key: 'source', label: 'Recorded In' },
+      { key: 'recordedBy', label: 'Recorded By' },
+    ];
+    items = marks.slice(skip, skip + limit);
   } else if (reportKey === 'physical-restraint') {
     const assignedIds = await getAssignedServiceUserFilter(actor, prisma);
     const contains = { contains: query.search, mode: 'insensitive' };

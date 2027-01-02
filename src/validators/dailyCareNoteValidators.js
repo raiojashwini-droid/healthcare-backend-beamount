@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bodyMapSchema } from './bodyMapValidators.js';
 
 const dateTimeSchema = z
   .string()
@@ -46,6 +47,7 @@ export const createDailyCareNoteSchema = z.object({
   category: z.string().trim().min(2, 'Category is required.').max(80),
   noteText: z.string().trim().min(5, 'Care note text is required.').max(4000),
   structuredDetails: z.record(z.any()).optional().nullable(),
+  bodyMap: bodyMapSchema,
   hasConcern: z.boolean().optional().default(false),
   escalationRequired: z.boolean().optional().default(false),
   escalationNotes: z

@@ -62,7 +62,7 @@ export async function getDashboardSummary(actor, prisma) {
   // Run queries in small batches so remote DB connection pools are not saturated at once.
   const [totalUsers, activeUsers, totalRoles, activeServiceUsers, activeStaffCount] =
     await Promise.all([
-      canViewAdmin ? safeCount(prisma.user) : Promise.resolve(null),
+      canViewAdmin ? safeCount(prisma.user, { where: { deletedAt: null } }) : Promise.resolve(null),
       canViewAdmin ? safeCount(prisma.user, { where: { isActive: true } }) : Promise.resolve(null),
       canViewAdmin ? safeCount(prisma.role) : Promise.resolve(null),
       safeCount(prisma.serviceUser, { where: { status: 'ACTIVE', ...serviceUserScope } }),
@@ -93,6 +93,7 @@ export async function getDashboardSummary(actor, prisma) {
       canViewTraining
         ? safeFindMany(prisma.trainingRecord, {
             where: {
+              staff: { deletedAt: null },
               OR: [
                 { status: 'SCHEDULED' },
                 { status: 'COMPLETED', expiryDate: { lte: thirtyDaysOut } },
@@ -111,6 +112,7 @@ export async function getDashboardSummary(actor, prisma) {
         ? safeFindMany(prisma.staffDocument, {
             where: {
               status: { not: 'ARCHIVED' },
+              staff: { deletedAt: null },
               OR: [
                 { status: { in: ['EXPIRING_SOON', 'EXPIRED'] } },
                 { expiryDate: { lte: thirtyDaysOut } },
@@ -127,6 +129,7 @@ export async function getDashboardSummary(actor, prisma) {
         ? safeCount(prisma.staffDocument, {
             where: {
               status: { not: 'ARCHIVED' },
+              staff: { deletedAt: null },
               OR: [
                 { status: { in: ['EXPIRING_SOON', 'EXPIRED'] } },
                 { expiryDate: { lte: thirtyDaysOut } },
@@ -136,7 +139,7 @@ export async function getDashboardSummary(actor, prisma) {
         : Promise.resolve(0),
       canViewAdmin
         ? safeFindMany(prisma.user, {
-            where: { lastLoginAt: { not: null } },
+            where: { lastLoginAt: { not: null }, deletedAt: null },
             select: {
               id: true,
               firstName: true,

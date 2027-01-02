@@ -66,7 +66,8 @@ export const removeStaffDocument = asyncHandler(async (req, res) => {
 
 export const removeStaff = asyncHandler(async (req, res) => {
   const prisma = req.app.locals.prisma || getPrismaClient();
-  const data = await deleteStaffProfile(req.params.id, prisma);
-  res.status(200).json({ success: true, data });
+  const { deletedId, userId } = await deleteStaffProfile(req.params.id, req.user, prisma);
+  if (userId) disconnectForumUser(req.app.locals.io, userId);
+  res.status(200).json({ success: true, data: { deletedId } });
 });
 
